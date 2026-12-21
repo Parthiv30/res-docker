@@ -1,0 +1,128 @@
+.floating-surface {
+  --glass-transmission: .6;
+  --glass-tint: clamp(0, calc((1 - var(--glass-transmission)) * 7 / 3 / max(.7, var(--glass-transmission))), 1);
+  --glass-rgb: 255 255 255;
+  --glass-solid: #f5f5f6;
+  --glass-bevel: linear-gradient(154deg, rgb(255 255 255 / calc(.149 * var(--glass-tint))), transparent 32%,
+    rgb(255 255 255 / calc(.024 * var(--glass-tint))) 70%, rgb(255 255 255 / calc(.125 * var(--glass-tint))));
+  --glass-filter: contrast(calc(1 - .49 * var(--glass-tint))) brightness(calc(1 + .32 * var(--glass-tint)));
+  --glass-border: #ffffffdb;
+  --glass-shadow: 0 0 0 .75px #11111824, 0 16px 46px -9px #11111842, 0 3px 9px #16161b16,
+    inset 0 1px 1px white, inset 0 0 7px #ffffff6b;
+  --ink: #101013;
+  --muted: #232328;
+  --line: #19191e20;
+  --rim: #ffffff61;
+  --paper: rgb(255 255 255 / calc(.109804 * var(--glass-tint)));
+  --raised: #ffffff4d;
+  --recess: #15151a14;
+  --accent: #003fa6;
+  --selected: linear-gradient(#ffffffbf, #ffffff84);
+  --selected-line: #19191d36;
+  --glass-label: 250 250 252;
+  position: relative;
+  border: 1px solid var(--glass-border);
+  border-radius: 21px;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--glass-solid);
+  box-shadow: var(--glass-shadow);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .floating-surface {
+    background: var(--glass-bevel), rgb(var(--glass-rgb) / calc(1 - var(--glass-transmission)));
+    backdrop-filter: blur(calc((15px - 9px * var(--glass-transmission)) * var(--glass-tint)))
+      saturate(calc(1 + .06 * var(--glass-tint))) var(--glass-filter);
+  }
+}
+.glass-content { position: relative; max-height: min(620px, calc(100dvh - 30px)); overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.floating-surface .popup {
+  max-height: none;
+  gap: 8px;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.floating-surface .popup :is(fieldset, .capture, .status) { border-radius: 10px; background: var(--paper); }
+.floating-surface .button.primary {
+  background: linear-gradient(171deg, #077cf8fa, #0061edf9 63%, #0055daf7);
+  border-color: #3081e4;
+  box-shadow: inset 0 1px 0 #ffffff87, inset 0 0 0 .75px #80c2ff85, 0 2px 5px #00389930;
+  border-radius: 13px;
+}
+.floating-surface .icon-button { border-radius: 50%; border-color: transparent; background: var(--recess); }
+.floating-surface .width-chip[aria-pressed="true"] { color: var(--ink); }
+.floating-surface .host { color: var(--muted); }
+.glass-setting {
+  display: grid;
+  grid-template-columns: auto minmax(0, 100px) 32px;
+  align-items: center;
+  justify-content: end;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.glass-setting input { accent-color: #007aff; width: 100%; margin: 0; }
+.glass-setting output { text-align: right; font-variant-numeric: tabular-nums; }
+.floating-surface[data-clear-glass] :is(.brand-text, .control-heading > div, .control-heading .text-button,
+  .custom-size label, .capture > span, .glass-setting > span, .glass-setting output, .status-line) {
+  background-color: rgb(var(--glass-label) / .83); box-shadow: 0 0 0 2px rgb(var(--glass-label) / .83); border-radius: 4px;
+}
+.floating-surface[data-clear-glass] :is(.width-chip, .button.secondary, .custom-size input) {
+  background: rgb(var(--glass-label) / .84);
+}
+.floating-surface[data-luminous]::before, .floating-surface[data-luminous]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  pointer-events: none;
+  mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+  mask-composite: exclude;
+}
+.floating-surface[data-luminous]::before {
+  padding: 7px;
+  opacity: .77;
+  background: radial-gradient(140px at var(--lens-x, 21%) var(--lens-y, 1%), #ffffff7d, transparent 92%);
+  box-shadow: inset 0 0 4px 2.5px #161c2833, inset 0 1px 1px white;
+}
+.floating-surface[data-luminous]::after {
+  padding: 1.5px;
+  background: radial-gradient(110px at var(--lens-x, 21%) var(--lens-y, 1%), white, transparent),
+    linear-gradient(143deg, #fffffff5 1%, #ffffff3d 17%, #13141a19 37%, #ffffff33 52%, #1414210f 66%, #ffffffcc 92%, #ffffff7d);
+}
+@media (prefers-color-scheme: dark) {
+  .floating-surface {
+    --glass-rgb: 22 22 24;
+    --glass-solid: #242426;
+    --glass-bevel: linear-gradient(154deg, rgb(255 255 255 / calc(.047 * var(--glass-tint))),
+      transparent 39%, rgb(0 0 0 / calc(.031 * var(--glass-tint))));
+    --glass-filter: brightness(calc(1 - .50 * var(--glass-tint)));
+    --glass-border: #ffffff56;
+    --glass-shadow: 0 0 0 .5px #0000004a, 0 16px 46px -9px #10101569, 0 3px 9px #1010152b,
+      inset 0 1px 1px #ffffff45, inset 0 0 8px #ffffff13;
+    --ink: #fff;
+    --muted: #ececef;
+    --line: #ffffff26;
+    --rim: #ffffff28;
+    --paper: rgb(11 11 12 / calc(.12549 * var(--glass-tint)));
+    --raised: #ffffff24;
+    --recess: #00000029;
+    --accent: #bde6ff;
+    --selected: linear-gradient(#ffffff43, #ffffff31);
+    --selected-line: #ffffff40;
+    --glass-label: 24 24 28;
+  }
+  .floating-surface[data-luminous]::before { box-shadow: inset 0 0 4px 2.5px #02041044, inset 0 1px 1px #ffffffba; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .floating-surface { background: var(--glass-solid); backdrop-filter: none !important; }
+  .glass-setting { display: none; }
+}
+@media (forced-colors: active) {
+  .floating-surface { color: CanvasText; border-color: CanvasText; background: Canvas; }
+}

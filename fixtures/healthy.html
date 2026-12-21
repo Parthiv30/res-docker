@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Responsive Doctor healthy layout fixture</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; font: 16px/1.5 system-ui }
+    main { max-width: 68rem; margin: auto; padding: 1rem }
+    .card { position: relative; padding: 1rem; margin-block: 1rem; border: 1px solid #bac8bc; overflow: hidden }
+    .badge { position: absolute; right: 0; top: 0; background: #dae9d8; padding: 4px; transform: translateY(-2px) }
+    .carousel { display: flex; max-width: 100%; overflow-x: auto; gap: 1rem; scroll-snap-type: x mandatory }
+    .carousel span { flex: 0 0 17rem; scroll-snap-align: start; padding: .6rem; background: #e5eff8 }
+    .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 125px }
+    .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 150px }
+    .sr-only { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 1rem }
+    .grid > * { min-width: 0 }
+    img { max-width: 100%; height: auto; display: block }
+    button { min-width: 44px; min-height: 44px }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Studio field notes</h1>
+  <div class="card"><h2>Responsive card</h2><span class="badge" aria-hidden="true">New</span>
+    <img src="sample.png" alt="A green and blue landscape" width="520" height="110">
+  </div>
+  <div class="carousel" aria-roledescription="carousel"><span>First slide</span><span>Second slide</span><span>Third slide</span></div>
+  <p class="ellipsis">A deliberately ellipsized excerpt of the field notes</p>
+  <p class="clamp">A deliberately clamped excerpt. This excerpt is limited to two lines for the card preview.</p>
+  <div class="sr-only">Hidden label</div><div hidden style="width: 1000px">Hidden layout</div>
+  <div class="grid"><p>Flexible columns</p><p>Adapts to fit</p></div>
+  <p>Read <a href="#foot">more</a> in the notes.</p>
+  <button type="button">Save</button>
+  <p id="foot">End of the notes</p>
+</main>
+</body>
+</html>

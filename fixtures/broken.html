@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Responsive Doctor broken layout fixture</title>
+  <style>
+    * { box-sizing: border-box }
+    html { scroll-behavior: smooth }
+    body { margin: 0; font: 16px/1.4 system-ui; color: #172822; background: #edf4ef }
+    main { padding: 20px }
+    section { margin: 18px 0; padding: 12px; background: #fff }
+    h1 { font-size: 28px; line-height: 1.15 }
+    h2 { font-size: 15px; margin: 0 0 8px }
+    .wide { width: 505px; padding: 10px; background: #fcd8d1 }
+    .pair { display: flex; flex-wrap: wrap }
+    .pair p { width: 170px; height: 42px; margin: 0; padding: 9px 10px; background: #dff1e5 }
+    .copy { width: 170px; height: 38px; overflow: hidden; margin: 0 }
+    .tracks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+    .tracks div, .flex div { padding: 6px; background: #dbe7fc }
+    .flex { display: flex; gap: 8px; flex-wrap: wrap }
+    .photo { width: 100%; max-width: 540px; height: auto; display: block }
+    .tiny { min-width: 34px; min-height: 34px }
+    .footer { min-height: 1400px }
+    .deferred { content-visibility: auto; contain-intrinsic-size: auto 125px }
+    @media (max-width: 600px) {
+      .pair { flex-wrap: nowrap }
+      .pair p { flex: none }
+      .pair p + p { margin-inline-start: -100px }
+      .tracks { grid-template-columns: 215px 215px }
+      .flex { flex-wrap: nowrap }
+      .flex div { min-width: 200px }
+      .photo { width: 530px; max-width: none }
+      .tiny { width: 15px; height: 15px; min-width: 0; min-height: 0; padding: 0 }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Studio field notes</h1>
+  <section><h2>Fixed width panel</h2><div class="wide">A fixed layout panel</div></section>
+  <section><h2>Colliding cards</h2><div class="pair"><p>First card</p><p>Second card</p></div></section>
+  <section><h2>Clipped paragraph</h2><p class="copy">This paragraph has several lines of copy that should all be visible at every width.</p></section>
+  <section><h2>Rigid columns</h2><div class="tracks"><div>Morning</div><div>Afternoon</div></div></section>
+  <section><h2>Unwrapped row</h2><div class="flex"><div>One</div><div>Two</div></div></section>
+  <section><h2>Oversized image</h2><img class="photo" src="sample.png" alt="A green and blue landscape" width="520" height="110"></section>
+  <section><h2>Small action</h2><button type="button" class="tiny" aria-label="Add">+</button></section>
+  <div class="footer"></div>
+  <section class="deferred"><h2>Below the fold</h2><button type="button" class="tiny" aria-label="Add from footer">+</button></section>
+</main>
+</body>
+</html>
