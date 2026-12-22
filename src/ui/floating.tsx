@@ -54,6 +54,12 @@ function FloatingControls({ dismiss, hide, show, setGlass }: {
       catch (error) { show(); throw error; }
       dismiss();
     }}
+    onLive={async () => {
+      hide();
+      try { await send({ type: 'panel-live' }); }
+      catch (error) { show(); throw error; }
+      dismiss();
+    }}
     onDashboard={async () => { await send({ type: 'panel-dashboard' }); dismiss(); }} />;
 }
 

@@ -9,17 +9,19 @@ type Controls = {
   status?: ScanStatus;
   onStart: (options: ScanInput) => Promise<void>;
   onCancel?: () => Promise<void>;
+  onLive?: () => Promise<void>;
   onDashboard: () => Promise<void>;
   onClose?: () => void;
   appearance?: ReactNode;
 };
 
-export function ScanControls({ hostname, ready, status, onStart, onCancel, onDashboard, onClose, appearance }: Controls) {
+export function ScanControls({ hostname, ready, status, onStart, onCancel, onDashboard, onClose, appearance, onLive }: Controls) {
   const [selected, setSelected] = useState<number[]>([...widths]);
   const [custom, setCustom] = useState<Dimensions[]>([]);
   const [width, setWidth] = useState('');
   const [height, setHeight] = useState('');
   const [screenshots, setScreenshots] = useState(false);
+  const [saveHistory, setSaveHistory] = useState(false);
   const [pending, setPending] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState('');
@@ -44,7 +46,7 @@ export function ScanControls({ hostname, ready, status, onStart, onCancel, onDas
     setCancelling(false);
     try {
       const sizes = normalizedSizes([...selected.map(preset), ...custom]);
-      await onStart({ sizes, screenshots });
+      await onStart({ sizes, screenshots, saveHistory });
     } catch (error) { setError((error as Error).message); }
     finally { setPending(false); }
   }
@@ -95,7 +97,16 @@ export function ScanControls({ hostname, ready, status, onStart, onCancel, onDas
       <input type="checkbox" role="switch" disabled={scanning || pending} checked={scanning ? status.screenshots === true : screenshots}
         onChange={event => setScreenshots(event.target.checked)} />
     </label>
+    <label className="capture">
+      <span><strong>Save to local history</strong><small>Retains this report and any captured images after restart.</small></span>
+      <input type="checkbox" role="switch" disabled={scanning || pending} checked={saveHistory}
+        onChange={event => setSaveHistory(event.target.checked)} />
+    </label>
     {appearance}
+    {onLive && hostname && !scanning && <button className="button secondary" disabled={pending} onClick={() => {
+      setPending(true);
+      void onLive().catch(error => setError((error as Error).message)).finally(() => setPending(false));
+    }}>Start live monitoring</button>}
     {error && <p className="notice error" role="alert">{error}</p>}
     <footer className="popup-actions">
       {scanning ? <button className="button primary" disabled={cancelling || !onCancel} onClick={() => void cancel()}>{cancelling ? 'Cancelling…' : onCancel ? 'Cancel scan' : 'Scan in progress'}</button> :

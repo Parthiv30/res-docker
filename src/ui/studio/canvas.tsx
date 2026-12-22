@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { categories, dimensionsKey, type Box, type Breakpoint, type Finding } from '../../model';
+import { categories, dimensionsKey, type Box, type Breakpoint, type Finding, type Report } from '../../model';
 import type { Group, Occurrence } from '../groups';
 import { cropFor, intersection, position } from './geometry';
+import { loadImage } from '../../phase2/images';
 import { Icon } from './icons';
 
 export type Match = { group: Group; occurrence: Occurrence };
@@ -43,12 +44,12 @@ function CaptureLens({ finding, capture, region, src, lensRef }: {
   </figure>;
 }
 
-export function Canvas({ result, matches, selected, choose, hostname, screenshots }: {
-  result: Breakpoint; matches: Match[]; selected?: Match; choose: (group: Group) => void;
+export function Canvas({ report, result, matches, selected, choose, hostname, screenshots }: {
+  report: Report; result: Breakpoint; matches: Match[]; selected?: Match; choose: (group: Group) => void;
   hostname: string; screenshots?: boolean;
 }) {
   const key = result.screenshot;
-  const [image, setImage] = useState<{ key: string; data?: string }>();
+  const [image, setImage] = useState<{ key: string; url?: string }>();
   const [imageFailed, setImageFailed] = useState(false);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [pixels, setPixels] = useState<number>();
@@ -65,11 +66,14 @@ export function Canvas({ result, matches, selected, choose, hostname, screenshot
   useEffect(() => {
     if (!key) return;
     let current = true;
-    void chrome.storage.session.get(key).then(data => {
-      if (current) setImage({ key, data: data[key] as string | undefined });
+    let url: string | undefined;
+    void loadImage(report, result).then(blob => {
+      if (!current) return;
+      url = blob && URL.createObjectURL(blob);
+      setImage({ key, url });
     }, () => { if (current) setImage({ key }); });
-    return () => { current = false; };
-  }, [key]);
+    return () => { current = false; if (url) URL.revokeObjectURL(url); };
+  }, [key, report.id]);
 
   useLayoutEffect(() => {
     const node = stage.current;
@@ -81,8 +85,7 @@ export function Canvas({ result, matches, selected, choose, hostname, screenshot
     return () => observer.disconnect();
   }, []);
 
-  const data = image?.key === key ? image?.data : undefined;
-  const src = data && !imageFailed ? 'data:image/jpeg;base64,' + data : undefined;
+  const src = image?.key === key && !imageFailed ? image?.url : undefined;
   const { width, height } = result.actual;
   const capture = useMemo(() => result.captureBounds ?? { x: 0, y: 0, width, height }, [result.captureBounds, width, height]);
   const visible = useMemo(() => matches.flatMap(match => {

@@ -7,6 +7,7 @@ const priority: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
 export function groupFindings(report: Report) {
   const groups = new Map<string, Group>();
   report.results.forEach((result, breakpoint) => result.findings.forEach((finding, index) => {
+    if (finding.suppressed) return;
     const key = JSON.stringify([finding.category, finding.selector, finding.related]);
     let group = groups.get(key);
     if (!group) {

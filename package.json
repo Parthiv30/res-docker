@@ -1,6 +1,6 @@
 {
   "name": "responsive-doctor",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,9 +8,9 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "dev": "node --watch-path=src --watch-path=public --watch-path=popup.html --watch-path=dashboard.html --watch-path=scripts/build.mjs scripts/build.mjs",
+    "dev": "node --watch-path=src --watch-path=public --watch-path=popup.html --watch-path=dashboard.html --watch-path=print.html --watch-path=scripts/build.mjs scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node scripts/test-worker.mjs && node scripts/test-studio.mjs",
+    "test": "npm run build && node scripts/test-worker.mjs && node scripts/test-studio.mjs && node scripts/test-phase2.mjs",
     "fixtures": "node scripts/fixtures.mjs",
     "test:browser": "npm run build && node scripts/test.mjs",
     "test:deque": "npm run build && node scripts/test.mjs --deque"

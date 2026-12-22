@@ -23,14 +23,14 @@ await build({
     name: 'bundle-local-detectors',
     resolveId(id) { if (id === 'virtual:page-probe') return probeId; },
     load(id) {
-      if (id === probeId) return 'export default ' + JSON.stringify(chunk.code + '\nResponsiveDoctorProbe.measure()');
+      if (id === probeId) return 'export default ' + JSON.stringify(chunk.code);
     },
   }],
   build: {
     target: 'chrome125',
     modulePreload: false,
     rollupOptions: {
-      input: { popup: 'popup.html', dashboard: 'dashboard.html', background: 'src/background/worker.ts' },
+      input: { popup: 'popup.html', dashboard: 'dashboard.html', print: 'print.html', background: 'src/background/worker.ts' },
       output: { entryFileNames: asset => asset.name === 'background' ? 'background.js' : 'assets/[name]-[hash].js' },
     },
   },
@@ -47,5 +47,16 @@ await build({
     target: 'chrome125',
     lib: { entry: 'src/ui/floating.tsx', name: 'ResponsiveDoctorPanel', formats: ['iife'],
       fileName: () => 'floating.js' },
+  },
+});
+
+await build({
+  configFile: false,
+  publicDir: false,
+  build: {
+    emptyOutDir: false,
+    target: 'chrome125',
+    lib: { entry: 'src/detectors/live.ts', name: 'ResponsiveDoctorLive', formats: ['iife'],
+      fileName: () => 'live.js' },
   },
 });

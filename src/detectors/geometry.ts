@@ -1,4 +1,5 @@
-import type { Box, Evidence, Finding } from '../model';
+import { rules, type Box, type Evidence, type Finding } from '../model';
+import { identify } from './identity';
 
 export type Item = {
   el: HTMLElement;
@@ -20,6 +21,7 @@ export type Context = {
   root: HTMLElement;
   items: Item[];
   index: Map<Element, Item>;
+  incomplete?: boolean;
 };
 export type Detector = (context: Context) => Iterable<Finding>;
 export const tolerance = 3;
@@ -70,17 +72,20 @@ export function css(item: Item, properties: string[]): Evidence {
   return Object.fromEntries(properties.map(property => [property, item.style.getPropertyValue(property)]));
 }
 export function finding(item: Item, data: Omit<Finding, 'box' | 'selector' | 'element'>, box = item.visible): Finding {
-  return { ...data, box: asBox(box), selector: selector(item.el), element: '<' + item.el.localName + '>' };
+  const path = selector(item.el);
+  return { ...data, box: asBox(box), selector: path, element: '<' + item.el.localName + '>',
+    rule: rules[data.category], identity: identify(item.el, path) };
 }
 
-export function snapshot() {
+export function snapshot(scope?: HTMLElement): { context: Context; truncated: boolean } {
   const root = document.documentElement;
   const boundary = new DOMRect(-1e7, -1e7, 2e7, 2e7);
   const items: Item[] = [];
   const index = new Map<Element, Item>();
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
+  const walker = document.createTreeWalker(scope ?? root, NodeFilter.SHOW_ELEMENT, {
     acceptNode(el) {
-      if (!(el instanceof HTMLElement) || el.matches('script,style,template,noscript,[hidden],[inert]')) {
+      if (!(el instanceof HTMLElement) ||
+          el.matches('script,style,template,noscript,[hidden],[inert],[data-responsive-doctor-panel]')) {
         return NodeFilter.FILTER_REJECT;
       }
       const style = getComputedStyle(el);
@@ -88,14 +93,22 @@ export function snapshot() {
         style.contentVisibility === 'hidden' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
     },
   });
-  const inheritedClip = new Map<Item, DOMRect>();
-  let el: Node | null = root;
+  const inheritedClip = new Map<Item | undefined, DOMRect>();
+  if (scope) {
+    let clip = boundary;
+    for (let ancestor = scope.parentElement; ancestor && ancestor !== root && ancestor !== document.body; ancestor = ancestor.parentElement) {
+      const style = getComputedStyle(ancestor);
+      clip = clipAxes(clip, clientBox(ancestor, ancestor.getBoundingClientRect()), clips(style.overflowX), clips(style.overflowY));
+    }
+    inheritedClip.set(undefined, clip);
+  }
+  let el: Node | null = scope ?? root;
   for (; el && index.size < 5500; el = walker.nextNode()) {
     if (!(el instanceof HTMLElement)) continue;
     const style = getComputedStyle(el);
     const parent = el.parentElement ? index.get(el.parentElement) : undefined;
     const rect = el.getBoundingClientRect();
-    const clip = parent ? inheritedClip.get(parent)! : boundary;
+    const clip = inheritedClip.get(parent) ?? boundary;
     const positioned = !!parent?.positioned || /^(absolute|fixed|sticky)$/.test(style.position) ||
       style.transform !== 'none' || style.translate !== 'none';
     const decorative = !!parent?.decorative || el.matches('[aria-hidden="true"],[role="presentation"],[role="none"]') ||

@@ -1,4 +1,4 @@
-type Frame = { id: string; loaderId: string; securityOrigin: string };
+type Frame = { id: string; loaderId: string; securityOrigin: string; url?: string };
 type Tree = { frameTree: { frame: Frame } };
 type Evaluation<T> = { exceptionDetails?: object; result: { value?: T } };
 

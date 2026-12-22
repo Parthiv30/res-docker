@@ -1,9 +1,13 @@
 import probe from 'virtual:page-probe';
 import { Connection } from './cdp';
+import { controlLive, receiveLive, refreshLiveSettings, startLive } from './live';
+import type { LiveReading } from '../phase2/live-protocol';
+import { readSiteSettings, writeSiteSettings } from '../phase2/settings';
+import { clearHistory, loadHistory, saveHistory } from '../phase2/history';
 import { capturePage } from './capture';
 import { expandDeferredLayout, restoreDeferredLayout, warmPage } from './full-page';
 import { dimensionsKey, normalizedSizes, REPORT, supportedUrl, type Breakpoint,
-  summarize, type PanelReply, type PanelRequest, type Report, type Reply, type Request, type ScanInput } from '../model';
+  screenshotId, storedPageUrl, summarize, type ScanSource, type PanelReply, type PanelRequest, type Report, type Reply, type Request, type ScanInput } from '../model';
 
 type Job = {
   report: Report;
@@ -11,10 +15,11 @@ type Job = {
   cancelled: boolean;
   disconnected: boolean;
   origin: string;
+  expectedPage?: string;
 };
-type DocumentRef = { id: string; loaderId: string; origin: string };
+type DocumentRef = ScanSource;
 const SOURCE = 'source';
-const screenshotKey = (id: string, index: number) => 'image:' + id + ':' + index;
+
 let job: Job | undefined;
 let busy = false;
 
@@ -54,7 +59,7 @@ const readReport = async () => (await chrome.storage.session.get(REPORT))[REPORT
 
 async function clear() {
   const report = await readReport();
-  const images = report?.results.map((_, index) => screenshotKey(report.id, index)) ?? [];
+  const images = report?.results.map((_, index) => screenshotId(report.id, index)) ?? [];
   await chrome.storage.session.remove([REPORT, SOURCE, ...images]);
 }
 
@@ -66,7 +71,8 @@ function check(job: Job) {
 async function checkDocument(job: Job, source: DocumentRef) {
   check(job);
   const frame = await job.connection.frame();
-  if (frame.loaderId !== source.loaderId || frame.id !== source.id || frame.securityOrigin !== source.origin) {
+  if (frame.loaderId !== source.loaderId || frame.id !== source.id || frame.securityOrigin !== source.origin ||
+      (frame.url && source.pageUrl && storedPageUrl(frame.url) !== source.pageUrl)) {
     throw new Error('The page navigated during the scan. Open the extension on the new page to scan it.');
   }
   check(job);
@@ -85,12 +91,18 @@ async function run(job: Job, screenshots: boolean) {
     check(job);
     const frame = await connection.frame();
     if (frame.securityOrigin !== job.origin) throw new Error('The tab changed before the scan started.');
-    source = { id: frame.id, loaderId: frame.loaderId, origin: frame.securityOrigin };
+    const pageUrl = frame.url && supportedUrl(frame.url) ? storedPageUrl(frame.url) : report.pageUrl;
+    if (job.expectedPage && pageUrl !== job.expectedPage) throw new Error('The saved page redirected to a different address.');
+    report.pageUrl = pageUrl;
+    source = { id: frame.id, loaderId: frame.loaderId, origin: frame.securityOrigin, pageUrl };
     await connection.createWorld(frame.id);
+    if (frame.url) report.pageTitle = await connection.evaluate<string>('document.title.slice(0, 180)');
     await connection.evaluate(saveScroll);
     savedScroll = true;
     await chrome.storage.session.set({ [SOURCE]: source });
 
+    const settings = await readSiteSettings(job.origin);
+    const expression = probe + '\nResponsiveDoctorProbe.measure(' + JSON.stringify(settings) + ')';
     for (const size of report.planned) {
       await checkDocument(job, source);
       report.active = size;
@@ -116,7 +128,7 @@ async function run(job: Job, screenshots: boolean) {
       await checkDocument(job, source);
       layoutExpanded = true;
       await connection.evaluate(expandDeferredLayout);
-      const result = { ...size, ...await connection.evaluate<Omit<Breakpoint, 'width' | 'height'>>(probe) };
+      const result = { ...size, ...await connection.evaluate<Omit<Breakpoint, 'width' | 'height'>>(expression) };
       await checkDocument(job, source);
       if (dimensionsKey(result.actual) !== dimensionsKey(size)) {
         throw new Error('Chrome could not apply the requested viewport ' + dimensionsKey(size) + '.');
@@ -127,7 +139,7 @@ async function run(job: Job, screenshots: boolean) {
         const shot = await capturePage(connection, size, result.scrollOffset ?? { x: 0, y: 0 }, allowance, () => checkDocument(job, source!));
         await checkDocument(job, source);
         if ('data' in shot) {
-          const key = screenshotKey(report.id, index);
+          const key = screenshotId(report.id, index);
           try {
             await chrome.storage.session.set({ [key]: shot.data });
             imageBudget -= shot.data.length;
@@ -172,7 +184,13 @@ async function run(job: Job, screenshots: boolean) {
     } else if (emulated && job.disconnected) {
       report.message = 'Chrome disconnected the debugger. The original scroll position may have changed.';
     }
-    try { await save(report); } finally { finish(job); }
+    try {
+      if (report.configuration?.saveHistory && report.results.length) {
+        try { await saveHistory(report, source); }
+        catch { report.historyError = 'The scan is available for this session. Local history could not save it.'; }
+      }
+      await save(report);
+    } finally { finish(job); }
   }
 }
 
@@ -183,7 +201,7 @@ function finish(completed: Job) {
   }
 }
 
-async function start(tabId: number, options: ScanInput) {
+async function start(tabId: number, options: ScanInput, expectedPage?: string) {
   if (busy) throw new Error('A scan or inspection is already in progress.');
   if (!Number.isInteger(tabId) || !options || typeof options.screenshots !== 'boolean') throw new Error('Invalid scan request.');
   const planned = normalizedSizes(options.sizes);
@@ -191,17 +209,21 @@ async function start(tabId: number, options: ScanInput) {
   try {
     const [tab, active] = await Promise.all([chrome.tabs.get(tabId),
       chrome.tabs.query({ active: true, currentWindow: true })]);
-    if (active[0]?.id !== tabId || !supportedUrl(tab.url)) {
+    if (active[0]?.id !== tabId || !supportedUrl(tab.url ?? expectedPage)) {
       throw new Error('Open a regular website or localhost in the active tab.');
     }
     if (tab.pendingUrl || tab.status === 'loading') throw new Error('Wait for the page to finish loading and try again.');
-    const url = new URL(tab.url!);
+    const url = new URL((tab.url ?? expectedPage)!);
+    if (expectedPage && storedPageUrl(url.href) !== expectedPage) throw new Error('The saved page redirected to a different address.');
     const report: Report = {
       id: crypto.randomUUID(), tabId, hostname: url.hostname, startedAt: Date.now(), status: 'running', planned, results: [], screenshots: options.screenshots,
+      pageUrl: storedPageUrl(url.href), pageTitle: tab.title?.slice(0, 180),
+      configuration: { sizes: planned, screenshots: options.screenshots, saveHistory: options.saveHistory === true },
     };
+    await controlLive('pause', tabId);
     await clear();
     await save(report);
-    const next: Job = { report, connection: new Connection(tabId), origin: url.origin, disconnected: false, cancelled: false };
+    const next: Job = { report, connection: new Connection(tabId), origin: url.origin, expectedPage, disconnected: false, cancelled: false };
     job = next;
     void run(next, options.screenshots).catch(() => finish(next));
   } catch (error) {
@@ -210,9 +232,9 @@ async function start(tabId: number, options: ScanInput) {
   }
 }
 
-function highlight(selector: string, tag: string) {
+function highlight(selector: string, tag?: string) {
   const el = document.querySelector(selector);
-  if (!(el instanceof HTMLElement) || '<' + el.localName + '>' !== tag ||
+  if (!(el instanceof HTMLElement) || (tag && '<' + el.localName + '>' !== tag) ||
       !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
   el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
   const animation = el.animate([
@@ -224,13 +246,17 @@ function highlight(selector: string, tag: string) {
   return true;
 }
 
-async function locate(request: Extract<Request, { type: 'locate' }>) {
+async function locate(request: Extract<Request, { type: 'locate' | 'locate-section' }>) {
   if (busy) throw new Error('Wait for the current operation to finish.');
   busy = true;
   try {
-    const report = await readReport();
-    const item = report?.results[request.breakpoint]?.findings[request.finding];
-    const source = (await chrome.storage.session.get(SOURCE))[SOURCE] as DocumentRef | undefined;
+    const current = await readReport();
+    const saved = current?.id !== request.reportId ? await loadHistory(request.reportId) : undefined;
+    const report = saved?.report ?? current;
+    const viewport = report?.results[request.breakpoint];
+    const item = request.type === 'locate' ? viewport?.findings[request.finding] :
+      viewport?.sections?.find(section => section.id === request.section);
+    const source = saved ? saved.source : (await chrome.storage.session.get(SOURCE))[SOURCE] as DocumentRef | undefined;
     if (!report || report.id !== request.reportId || !item || !source) throw new Error('This finding is no longer available.');
     const tab = await chrome.tabs.get(report.tabId).catch(() => null);
     if (!tab) throw new Error('The scanned tab was closed.');
@@ -238,11 +264,12 @@ async function locate(request: Extract<Request, { type: 'locate' }>) {
     await connection.attach();
     try {
       const frame = await connection.frame();
-      if (frame.loaderId !== source.loaderId || frame.id !== source.id || source.origin !== frame.securityOrigin) {
+      if (frame.loaderId !== source.loaderId || frame.id !== source.id || source.origin !== frame.securityOrigin ||
+          (frame.url && source.pageUrl && storedPageUrl(frame.url) !== source.pageUrl)) {
         throw new Error('The scanned tab navigated or reloaded. Run a new scan to inspect it.');
       }
       await connection.createWorld(frame.id);
-      const found = await connection.evaluate<boolean>(`(${highlight.toString()})(${JSON.stringify(item.selector)}, ${JSON.stringify(item.element)})`);
+      const found = await connection.evaluate<boolean>(`(${highlight.toString()})(${JSON.stringify(item.selector)}, ${JSON.stringify('element' in item ? item.element : null)})`);
       if (!found) throw new Error('This element is unavailable at the current browser width.');
     } finally {
       await connection.detach();
@@ -259,9 +286,63 @@ chrome.debugger.onDetach.addListener(({ tabId }) => {
   }
 });
 
+async function openPage(pageUrl: string, options?: ScanInput) {
+  if (!supportedUrl(pageUrl) || storedPageUrl(pageUrl) !== pageUrl) throw new Error('This page address is unavailable.');
+  if (options && busy) throw new Error('Wait for the active scan to finish.');
+  const tab = await chrome.tabs.create({ url: pageUrl });
+  if (!options || tab.id === undefined) return;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const current = await chrome.tabs.get(tab.id);
+    if (current.status === 'complete') {
+      await start(tab.id, options, pageUrl);
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  throw new Error('The page is still loading. Open Responsive Doctor on it to scan.');
+}
+
 async function handle(request: Request): Promise<Reply> {
   switch (request.type) {
     case 'start': await start(request.tabId, request.options); break;
+    case 'open-page': await openPage(request.pageUrl, request.options); break;
+    case 'site-settings':
+      await writeSiteSettings(request.origin, request.settings);
+      await refreshLiveSettings(request.origin);
+      break;
+    case 'live-start': {
+      if (busy) throw new Error('Wait for the current scan to finish.');
+      busy = true;
+      try {
+        const report = await readReport();
+        if (report?.id !== request.reportId || !report.pageUrl) throw new Error('Run a scan on the page before starting monitoring.');
+        const tab = await chrome.tabs.get(report.tabId);
+        if (!tab.url || storedPageUrl(tab.url) !== report.pageUrl) throw new Error('Open the scanned page before starting monitoring.');
+        await startLive(report.tabId, tab.url);
+      } finally { busy = false; }
+      break;
+    }
+    case 'live-pause': await controlLive('pause'); break;
+    case 'live-resume':
+      if (busy) throw new Error('Wait for the current scan to finish.');
+      await controlLive('resume'); break;
+    case 'live-stop': await controlLive('stop'); break;
+    case 'history-clear':
+      if (busy) throw new Error('Wait for the scan to finish before clearing history.');
+      busy = true;
+      try { await clearHistory(); } finally { busy = false; }
+      break;
+    case 'history-save': {
+      if (busy) throw new Error('Wait for the scan to finish before saving.');
+      busy = true;
+      try {
+        const report = await readReport();
+        if (!report || report.id !== request.reportId) throw new Error('The current scan has changed.');
+        const source = (await chrome.storage.session.get(SOURCE))[SOURCE] as ScanSource | undefined;
+        await saveHistory(report, source);
+      } finally { busy = false; }
+      break;
+    }
     case 'cancel':
       if (job) job.cancelled = true;
       break;
@@ -270,7 +351,8 @@ async function handle(request: Request): Promise<Reply> {
       busy = true;
       try { await clear(); } finally { busy = false; }
       break;
-    case 'locate': await locate(request); break;
+    case 'locate':
+    case 'locate-section': await locate(request); break;
     default: throw new Error('Unknown request.');
   }
   return { ok: true };
@@ -294,6 +376,17 @@ async function handlePanel(request: PanelRequest, tabId: number, hostname: strin
     case 'panel-dashboard':
       await chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') });
       return { ok: true };
+    case 'panel-live': {
+      if (busy) throw new Error('Wait for the current scan to finish.');
+      busy = true;
+      try {
+        const tab = await chrome.tabs.get(tabId);
+        if (!tab.url || new URL(tab.url).hostname !== hostname) throw new Error('The tab changed.');
+        await startLive(tabId, tab.url);
+        await chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html#live') });
+      } finally { busy = false; }
+      return { ok: true };
+    }
     case 'panel-start':
       await start(tabId, request.options);
       return { ok: true };
@@ -304,14 +397,23 @@ async function handlePanel(request: PanelRequest, tabId: number, hostname: strin
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !message || typeof message !== 'object') return;
-  const fromExtension = ['popup.html', 'dashboard.html'].some(path => sender.url === chrome.runtime.getURL(path));
+  const fromExtension = ['popup.html', 'dashboard.html'].some(path => sender.url?.split('#')[0] === chrome.runtime.getURL(path));
   if (fromExtension) {
     void restored.then(() => handle(message as Request)).then(reply, error => reply(replies(error)));
     return true;
   }
   const tabId = sender.tab?.id;
   if (tabId === undefined || sender.frameId !== 0 || !supportedUrl(sender.url)) return;
-  void restored.then(() => handlePanel(message as PanelRequest, tabId, new URL(sender.url!).hostname))
-    .then(reply, error => reply(replies(error)));
+  if ((message as LiveReading).type === 'live-reading') {
+    void receiveLive(message as LiveReading, tabId, sender.url!).then(reply, () => reply(false));
+  } else {
+    void restored.then(() => handlePanel(message as PanelRequest, tabId, new URL(sender.url!).hostname))
+      .then(reply, error => reply(replies(error)));
+  }
   return true;
+});
+
+chrome.tabs.onRemoved.addListener(tabId => { void controlLive('stop', tabId).catch(() => {}); });
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status === 'loading' || change.url) void controlLive('stop', tabId).catch(() => {});
 });

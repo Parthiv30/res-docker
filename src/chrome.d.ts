@@ -7,10 +7,13 @@ declare namespace ChromeDebugger {
     const onDetach: { addListener(callback: (target: Target, reason: string) => void): void };
 }
 declare namespace ChromeTabs {
-    type Tab = { id?: number; url?: string; pendingUrl?: string; windowId: number; status?: string };
+    type Tab = { id?: number; title?: string; url?: string; pendingUrl?: string; windowId: number; status?: string };
     function get(id: number): Promise<Tab>;
     function query(query: { active?: boolean; currentWindow?: boolean }): Promise<Tab[]>;
     function create(options: { url: string }): Promise<Tab>;
+    function sendMessage(tabId: number, message: unknown, options?: { frameId: number }): Promise<unknown>;
+    const onRemoved: { addListener(callback: (tabId: number) => void): void };
+    const onUpdated: { addListener(callback: (tabId: number, change: { url?: string; status?: string }) => void): void };
     function update(id: number, properties: { active: boolean }): Promise<Tab>;
 }
 declare namespace ChromeWindows {
@@ -20,8 +23,10 @@ declare namespace ChromeRuntime {
     const id: string;
     function getURL(path: string): string;
     function sendMessage(message: unknown): Promise<unknown>;
+    type MessageListener = (message: any, sender: { id?: string; url?: string; tab?: ChromeTabs.Tab; frameId?: number }, reply: (response: unknown) => void) => boolean | void;
     const onMessage: {
-      addListener(listener: (message: unknown, sender: { id?: string; url?: string; tab?: ChromeTabs.Tab; frameId?: number }, reply: (response: unknown) => void) => boolean | void): void;
+      addListener(listener: MessageListener): void;
+      removeListener(listener: MessageListener): void;
     };
 }
 declare namespace ChromeStorage {

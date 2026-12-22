@@ -4,6 +4,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 const session = {};
 const calls = [];
 const writes = [];
+const local = {};
 const origin = 'http://127.0.0.1:4173';
 const extension = 'chrome-extension://mock/';
 const size = { width: 390, height: 844 };
@@ -17,8 +18,12 @@ let desktopRetries = 0;
 let desktopPayload = '';
 let loader = 'document-1';
 let navigating = false;
+let reopenedPage;
+let frameUrl;
 let onMessage;
 let onDetach;
+let onRemoved;
+let onUpdated;
 
 globalThis.chrome = {
   runtime: {
@@ -26,11 +31,22 @@ globalThis.chrome = {
     onMessage: { addListener(listener) { onMessage = listener; } },
   },
   action: { async openPopup({ windowId }) { assert.equal(windowId, 1); calls.push('open-popup'); } },
+  scripting: {
+    async executeScript({ files, target }) { assert.deepEqual(files, ['live.js']); assert.equal(target.tabId, 7); },
+  },
   tabs: {
-    async get() { return { id: 7, windowId: 1, url: restricted ? 'chrome://extensions/' : origin, status: 'complete' }; },
+    onRemoved: { addListener(listener) { onRemoved = listener; } },
+    onUpdated: { addListener(listener) { onUpdated = listener; } },
+    async get() { return { id: 7, windowId: 1, url: reopenedPage ? undefined : restricted ? 'chrome://extensions/' : origin, status: 'complete' }; },
+    async create({ url }) { reopenedPage = url; return { id: 7, windowId: 1 }; },
     async query() { return [await this.get()]; },
+    async sendMessage(id, message) { assert.equal(id, 7); calls.push(message.type); return { ok: true }; },
   },
   storage: {
+    local: {
+      async get(key) { return { [key]: structuredClone(local[key]) }; },
+      async set(items) { Object.assign(local, structuredClone(items)); },
+    },
     session: {
       async get(key) { return { [key]: structuredClone(session[key]) }; },
       async set(items) {
@@ -56,7 +72,7 @@ globalThis.chrome = {
       calls.push(command);
       switch (command) {
         case 'Page.getFrameTree':
-          return { frameTree: { frame: { id: 'main', loaderId: loader, securityOrigin: origin } } };
+          return { frameTree: { frame: { id: 'main', loaderId: loader, securityOrigin: origin, url: frameUrl } } };
         case 'Page.createIsolatedWorld':
           return { executionContextId: 3 };
         case 'Emulation.setDeviceMetricsOverride':
@@ -80,6 +96,7 @@ globalThis.chrome = {
         case 'Runtime.evaluate': {
           assert.equal(params.contextId, 3);
           const expression = params.expression;
+          if (expression === 'document.title.slice(0, 180)') return { result: { value: 'Local fixture title' } };
           if (expression.includes('const containers')) return { result: {} };
           if (expression.includes('document.fonts')) {
             await pause(15);
@@ -93,7 +110,7 @@ globalThis.chrome = {
           if (expression.includes('document.designMode')) return { result: { value: guarded ? false : { masked: 2 } } };
           if (expression.includes('responsiveDoctorCapture?.verify')) return { result: { value: maskValid } };
           if (expression.includes('responsiveDoctorCapture?.restore')) return { result: {} };
-          assert.match(expression, /ResponsiveDoctorProbe\.measure\(\)/);
+          assert.match(expression, /ResponsiveDoctorProbe\.measure\(/);
           return { result: { value: { findings: [], truncated: false, actual: active, scrollOffset: { x: 0, y: 8 } } } };
         }
         default: throw new Error('Unexpected CDP command ' + command);
@@ -190,6 +207,35 @@ assert.deepEqual(await dispatch({ type: 'panel-status' }, panelSender), {
 assert.deepEqual(await dispatch({ type: 'panel-status' }, { ...panelSender, tab: { id: 8, windowId: 1 } }),
   { ok: true, status: undefined });
 
+const liveKey = 'responsiveDoctorLive';
+assert.equal(session[liveKey], undefined, 'Monitoring starts off.');
+assert.deepEqual(await send({ type: 'live-start', reportId: session.report.id }, 'dashboard.html#live'), { ok: true });
+assert.equal(session[liveKey].status, 'running');
+assert.ok(calls.includes('live-initialize'));
+assert.deepEqual(await send({ type: 'live-pause' }), { ok: true });
+assert.equal(session[liveKey].status, 'paused');
+assert.deepEqual(await send({ type: 'live-resume' }), { ok: true });
+assert.equal(session[liveKey].status, 'running');
+assert.deepEqual(await send({ type: 'site-settings', origin,
+  settings: { confidence: 'high', sensitivity: 'normal', exclusions: [] } }), { ok: true });
+assert.ok(calls.includes('live-configure'));
+onUpdated(8, { status: 'loading' });
+assert.deepEqual(await send({ type: 'live-resume' }), { ok: true });
+onRemoved(7);
+for (let count = 0; count < 20 && session[liveKey].status !== 'stopped'; count++) await pause(5);
+assert.equal(session[liveKey].status, 'stopped');
+assert.ok(calls.includes('live-dispose'));
+
+const options = { sizes: [size], screenshots: false };
+assert.equal((await send({ type: 'open-page', pageUrl: origin + '/layout?token=not-for-history', options })).ok, false);
+frameUrl = origin + '/layout';
+assert.deepEqual(await send({ type: 'open-page', pageUrl: frameUrl, options }, 'dashboard.html'), { ok: true });
+assert.equal((await finished()).pageTitle, 'Local fixture title');
+assert.equal(session.report.pageUrl, frameUrl);
+frameUrl = origin + '/redirected';
+assert.deepEqual(await send({ type: 'open-page', pageUrl: origin + '/layout', options }, 'dashboard.html'), { ok: true });
+assert.match((await finished()).message, /redirected/);
 assert.deepEqual(await send({ type: 'clear' }), { ok: true });
-assert.deepEqual(session, {});
-console.log('Worker checks passed (mock Chrome APIs): sizes, progress, conflicts, capture guard, cancellation, navigation and cleanup.');
+assert.equal(session.report, undefined);
+assert.ok(!Object.keys(session).some(key => key === 'source' || key.startsWith('image:')));
+console.log('Worker checks passed (mock Chrome APIs): scans, captures, navigation, saved-page rescans, and live controls.');

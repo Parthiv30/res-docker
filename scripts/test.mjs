@@ -136,7 +136,7 @@ try {
     return object.objectId;
   }
 
-  async function scan(sizes, screenshots, cancel = false) {
+  async function scan(sizes, screenshots, cancel = false, saveHistory = false) {
     const previous = (await evaluate(dashboard, "chrome.storage.session.get('report')")).report?.id;
     await command('Target.activateTarget', { targetId });
     await command('Extensions.triggerAction', { id, targetId });
@@ -169,6 +169,7 @@ try {
           if (sizes.includes(Number(button.textContent)) !== (button.getAttribute('aria-pressed') === 'true')) button.click();
         }
         if (${screenshots}) this.querySelector('.capture input').click();
+        if (${saveHistory}) this.querySelectorAll('.capture input')[1].click();
       }`,
     }, website);
     assert.equal(response.exceptionDetails, undefined);
@@ -194,6 +195,120 @@ try {
     }, 'Scan did not finish.');
   }
 
+  const selectView = label => evaluate(dashboard,
+    `[...document.querySelectorAll('.work-toolbar button')].find(button => button.textContent === ${JSON.stringify(label)}).click()`);
+  const clickButton = (label, root = '.work-panel') => evaluate(dashboard, `[...document.querySelectorAll(${JSON.stringify(root + ' button')})]
+    .find(button => button.textContent === ${JSON.stringify(label)}).click()`);
+  const extensionRequest = request => evaluate(dashboard, 'chrome.runtime.sendMessage(' + JSON.stringify(request) + ')');
+  const liveState = async () => (await evaluate(dashboard, "chrome.storage.session.get('responsiveDoctorLive')")).responsiveDoctorLive;
+
+  async function verifyPhase2(before, sizes) {
+    assert.ok(before.results[0].sections.some(section => section.name === 'Fixed width panel'));
+    assert.ok(before.results[0].findings.every(finding => before.results[0].sections.some(section => section.id === finding.sectionId)));
+    await selectView('Sections');
+    await until(() => evaluate(dashboard, 'Boolean(document.querySelector(".work-sections nav button"))'), 'Section index did not render.');
+    await evaluate(dashboard, "[...document.querySelectorAll('.work-sections nav button')].find(button => button.textContent.startsWith('Fixed width panel')).click()");
+    await until(() => evaluate(dashboard, 'document.querySelector(".work-crop img")?.naturalWidth > 0'), 'Section preview did not render.');
+    await clickButton('Filter audit by section');
+    assert.match(await evaluate(dashboard, 'document.querySelector(".work-focus").textContent'), /Fixed width panel/);
+    await clickButton('Show all sections', '.work-focus');
+
+    await evaluate(website, "document.getElementById('fixed-panel').style.width = '100%'");
+    const after = await scan(sizes, true, false, true);
+    assert.equal(after.status, 'complete', after.message);
+    assert.equal(after.historyError, undefined);
+    assert.ok(before.results[0].findings.some(finding => finding.identity?.reliable &&
+      finding.sectionId === before.results[0].sections.find(section => section.name === 'Fixed width panel')?.id));
+    assert.ok(!after.results[0].findings.some(finding => finding.category === 'overflow' &&
+      finding.sectionId === after.results[0].sections.find(section => section.name === 'Fixed width panel')?.id));
+
+    await selectView('History');
+    await until(() => evaluate(dashboard, 'document.querySelectorAll(".work-table tbody tr").length === 2'), 'Two scans were not saved to history.');
+    await clickButton('Compare', '.work-table tbody tr:first-child');
+    await until(() => evaluate(dashboard, 'document.querySelectorAll(".work-pair img").length === 2'), 'Both stored screenshots should appear in comparison.');
+    assert.ok(await evaluate(dashboard, "[...document.querySelectorAll('.work-changes strong')].some(item => item.textContent === 'Resolved')"),
+      'Fixing the fixed-width panel should resolve its reliably identified overflow.');
+    await evaluate(dashboard, "document.querySelector('.work-check input').click()");
+    await until(() => evaluate(dashboard, 'Boolean(document.querySelector("img[alt=\"Changed pixels highlighted in orange\"]"))'), 'Pixel comparison did not render.');
+    await clickButton('Export comparison');
+    assert.equal(await evaluate(dashboard, 'document.querySelector(".work-controls select").value'), 'comparison');
+    const downloadPath = join(profile, 'downloads');
+    await mkdir(downloadPath, { recursive: true });
+    await command('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath });
+    await clickButton('Standalone HTML');
+    const output = await until(() => readFile(join(downloadPath, 'responsive-doctor-comparison.html'), 'utf8').catch(() => ''), 'Comparison export was not downloaded.');
+    assert.match(output, /<h1>Responsive comparison<\/h1>/);
+    assert.doesNotMatch(output, /127\.0\.0\.1|data:image\/jpeg/);
+
+    await selectView('History');
+    await clickButton('Rename', '.work-table tbody tr:last-child');
+    await evaluate(dashboard, `(() => {
+      const input = document.querySelector('[aria-label="Scan name"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Before fixture changes');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await clickButton('Save', '.work-table tbody tr:last-child');
+    await until(() => evaluate(dashboard, 'document.querySelector(".work-table tbody tr:last-child").textContent.includes("Before fixture changes")'), 'Scan rename did not persist.');
+    await clickButton('Open', '.work-table tbody tr:last-child');
+    await until(() => evaluate(dashboard, 'document.querySelector(".studio-shot")?.naturalHeight > 0'), 'A saved screenshot did not reopen after being replaced in session storage.');
+    await clickButton('Close saved scan', '.audit-heading');
+
+    assert.equal((await extensionRequest({ type: 'live-start', reportId: after.id })).ok, true);
+    const first = await until(async () => { const live = await liveState(); return live?.updatedAt && live; }, 'Live monitoring did not perform its first analysis.');
+    await evaluate(website, "document.getElementById('fixed-panel').style.width = '200vw'");
+    const changed = await until(async () => { const live = await liveState(); return live?.added.some(finding =>
+      finding.category === 'overflow' && finding.identity?.reliable) && live; }, 'Live monitoring did not detect real overflow after the change.');
+    assert.ok(changed.updatedAt >= first.updatedAt);
+    assert.equal((await extensionRequest({ type: 'live-pause' })).ok, true);
+    await evaluate(website, "document.getElementById('fixed-panel').style.width = '100%'");
+    await pause(1100);
+    assert.equal((await liveState()).updatedAt, changed.updatedAt);
+    assert.equal((await extensionRequest({ type: 'live-resume' })).ok, true);
+    await until(async () => (await liveState())?.resolved.some(finding => finding.category === 'overflow'), 'Resumed monitoring did not detect the fix.');
+    assert.equal((await extensionRequest({ type: 'live-stop' })).ok, true);
+    const stopped = await liveState();
+    await evaluate(website, "document.getElementById('fixed-panel').style.width = '200vw'");
+    await pause(1100);
+    assert.equal((await liveState()).status, 'stopped');
+    assert.equal((await liveState()).updatedAt, stopped.updatedAt);
+
+    const exclusions = [{ id: 'fixture', kind: 'intentional', selector: '#fixed-panel' }];
+    const preference = value => extensionRequest({ type: 'site-settings', origin, settings: {
+      confidence: 'medium', sensitivity: 'normal', exclusions: value,
+    } });
+    assert.equal((await preference(exclusions)).ok, true);
+    const ignored = await scan([sizes[0]], false);
+    assert.ok(ignored.results[0].findings.some(finding => finding.suppressed === 'intentional'));
+    assert.equal((await preference([])).ok, true);
+    const restored = await scan([sizes[0]], false);
+    assert.equal(restored.results[0].findings.some(finding => finding.suppressed), false);
+
+    await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, dashboard);
+    try {
+      for (const view of ['History', 'Compare', 'Sections', 'Preferences', 'Live', 'Export']) {
+        await selectView(view);
+        assert.ok(await evaluate(dashboard, 'document.documentElement.scrollWidth <= innerWidth'), view + ' should fit the viewport.');
+      }
+    } finally { await command('Emulation.clearDeviceMetricsOverride', {}, dashboard); }
+    await selectView('History');
+    await clickButton('Delete', '.work-table tbody tr:first-child');
+    await clickButton('Confirm delete', '.work-table tbody tr:first-child');
+    await until(() => evaluate(dashboard, 'document.querySelectorAll(".work-table tbody tr").length === 1'), 'Saved scan deletion did not persist.');
+    assert.equal((await extensionRequest({ type: 'history-clear' })).ok, true);
+    const counts = await evaluate(dashboard, `new Promise((resolve, reject) => {
+      const request = indexedDB.open('responsive-doctor-history');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction(['summaries', 'scans', 'images']);
+        const queries = ['summaries', 'scans', 'images'].map(name => transaction.objectStore(name).count());
+        transaction.oncomplete = () => { db.close(); resolve(queries.map(query => query.result)); };
+        transaction.onabort = () => { db.close(); reject(transaction.error); };
+      };
+    })`);
+    assert.deepEqual(counts, [0, 0, 0], 'Clearing history should remove report records and screenshot blobs.');
+  }
+
   if (live) {
     const viewport = { width: 430, height: 844 };
     const report = await scan([viewport], false);
@@ -215,7 +330,7 @@ try {
   } else {
     const original = await evaluate(website, "scrollTo({top: 260, behavior: 'instant'}); [innerWidth, innerHeight, scrollY]");
     const sizes = [{ width: 320, height: 844 }, { width: 390, height: 844 }, { width: 1440, height: 1024 }];
-    const broken = await scan(sizes, true);
+    const broken = await scan(sizes, true, false, true);
     assert.equal(broken.status, 'complete', broken.message);
     const mobile = broken.results[0];
     assert.ok(mobile.findings.some(item => item.category === 'touch' && item.box.y > mobile.height),
@@ -261,6 +376,9 @@ try {
     assert.ok(await evaluate(dashboard, 'Boolean(document.querySelector("[aria-label=\"Copy computed CSS\"]"))'));
     const found = await evaluate(dashboard, `chrome.runtime.sendMessage({type:'locate', reportId:${JSON.stringify(broken.id)}, breakpoint:0, finding:0})`);
     assert.equal(found.ok, true, found.error);
+
+    await verifyPhase2(broken, sizes);
+    await selectView('Audit');
 
     await navigate('healthy.html');
     const healthy = await scan(sizes, false);

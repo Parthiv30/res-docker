@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { categories, dimensionsKey, type Finding, type Report, type Severity } from '../../model';
+import { categories, dimensionsKey, type Finding, type Report, type Severity, type SuppressionKind } from '../../model';
 import type { Group, Occurrence } from '../groups';
 import { send } from '../shared';
 import { position, union } from './geometry';
@@ -62,12 +62,13 @@ function CodeBlock({ lines }: { lines: string[] }) {
   })}</code></pre>;
 }
 
-export function Inspector({ report, selection, goTo }: {
-  report: Report; selection?: { group: Group; occurrence: Occurrence }; goTo: (index: number) => void;
+export function Inspector({ report, selection, goTo, ignore }: {
+  report: Report; selection?: { group: Group; occurrence: Occurrence }; goTo: (index: number) => void; ignore?: (issue: Finding, kind: SuppressionKind) => Promise<void>;
 }) {
   const [tab, setTab] = useState<'computed' | 'fix'>('fix');
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState(false);
+  const [reason, setReason] = useState<SuppressionKind>('intentional');
   if (!selection) return <aside className="studio-inspector inspector-empty" aria-label="Finding inspector">
     <Icon name="locate" /><h2>Finding inspector</h2>
     <p>Select a finding to review its measurements, selectors, and suggested fix.</p>
@@ -90,6 +91,7 @@ export function Inspector({ report, selection, goTo }: {
     <header className="inspector-title"><h2 id="studio-finding-title">{categories[finding.category]}</h2><SeverityTag severity={finding.severity} /></header>
     <div className="inspector-body">
       <p className="inspector-description">{finding.description}</p>
+      {finding.category === 'touch' && <p className="inspector-confidence">Design recommendation · Verify the clickable area and spacing.</p>}
       <div className="inspector-viewports"><strong>Affected viewports</strong>
         <div>{group.occurrences.map(({ breakpoint: entry }) => <button key={entry}
           aria-pressed={breakpoint === entry} onClick={() => goTo(entry)}>{dimensionsKey(report.results[entry])}</button>)}</div>
@@ -111,6 +113,15 @@ export function Inspector({ report, selection, goTo }: {
       </div>
       <CodeBlock lines={lines} />
       <p className="inspector-cause">{finding.cause}</p>
+      {ignore && <form className="work-inline inspector-exclusion" onSubmit={event => {
+        event.preventDefault();
+        setPending(true);
+        void ignore(finding, reason).catch(error => setNotice((error as Error).message)).finally(() => setPending(false));
+      }}><label><span className="studio-sr">Exclusion reason</span><select value={reason}
+        onChange={event => setReason(event.target.value as SuppressionKind)}>
+        <option value="intentional">Intentional design</option><option value="false-positive">False positive</option>
+        <option value="ignored">Ignore this finding</option></select></label>
+        <button disabled={pending || report.status === 'running'}>Save exclusion</button></form>}
       <p className="inspector-confidence">Detection confidence <strong>{finding.confidence}</strong></p>
     </div>
   </aside>;

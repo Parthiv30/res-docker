@@ -9,8 +9,7 @@ export const horizontalOverflow: Detector = function* ({ root, items }) {
   const overflow = rootOverflow === 'visible' ? bodyStyle?.overflowX : rootOverflow;
   if (excess <= tolerance || overflow === 'hidden' || overflow === 'clip') return;
 
-  const edges = { left: 0, right: width };
-  // The viewport is measured at the document origin before detection.
+  const edges = { left: -scrollX, right: width - scrollX };
   const reported = new Set<Element>();
   for (const item of items) {
     if (item.el === document.body || item.el === root || item.carousel ||

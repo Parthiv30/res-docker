@@ -9,12 +9,26 @@ export const categories = {
 } as const;
 
 export type Category = keyof typeof categories;
+export const rules = {
+  overflow: 'layout.horizontal-overflow', overlap: 'layout.element-overlap', text: 'text.clipping',
+  layout: 'layout.container-overflow', media: 'media.oversized', touch: 'accessibility.small-target',
+} as const;
+export type Rule = typeof rules[Category];
+export type SuppressionKind = 'intentional' | 'false-positive' | 'ignored';
+export type ElementIdentity = { key: string; reliable: boolean };
+export type PageSection = { id: string; name: string; selector: string; order: number; documentOrder?: number[]; box: Box };
+export type ScanSource = { id: string; loaderId: string; origin: string; pageUrl?: string };
 export type Severity = 'high' | 'medium' | 'low';
 export type Dimensions = { width: number; height: number };
 export type Box = { x: number; y: number; width: number; height: number };
 export type Evidence = Record<string, string | number>;
 export type Finding = {
   category: Category;
+  rule?: Rule;
+  identity?: ElementIdentity;
+  relatedIdentity?: ElementIdentity;
+  sectionId?: string;
+  suppressed?: SuppressionKind | 'threshold';
   severity: Severity;
   confidence: 'high' | 'medium';
   element: string;
@@ -31,6 +45,7 @@ export type Finding = {
 export type Breakpoint = Dimensions & {
   actual: Dimensions;
   findings: Finding[];
+  sections?: PageSection[];
   truncated: boolean;
   screenshot?: string;
   screenshotNote?: string;
@@ -43,6 +58,11 @@ export type Report = {
   tabId: number;
   hostname: string;
   startedAt: number;
+  pageUrl?: string;
+  pageTitle?: string;
+  name?: string;
+  historyError?: string;
+  configuration?: ScanInput;
   screenshots?: boolean;
   status: 'running' | 'complete' | 'cancelled' | 'error';
   planned: Dimensions[];
@@ -50,15 +70,28 @@ export type Report = {
   results: Breakpoint[];
   message?: string;
 };
-export type ScanInput = { sizes: Dimensions[]; screenshots: boolean };
+export type ScanInput = { sizes: Dimensions[]; screenshots: boolean; saveHistory?: boolean };
+export type SiteExclusion = { id: string; kind: SuppressionKind; rule?: Rule; selector?: string; issue?: string };
+export type SiteSettings = { confidence: 'medium' | 'high'; sensitivity: 'normal' | 'strict'; exclusions: SiteExclusion[] };
+export type LiveStatus = {
+  tabId: number; pageUrl: string; status: 'running' | 'paused' | 'stopped'; updatedAt?: number; changedAt?: number;
+  result?: Breakpoint; added: Finding[]; resolved: Finding[]; scope?: 'page' | 'section';
+};
 export type Request =
   | { type: 'start'; tabId: number; options: ScanInput }
-  | { type: 'cancel' | 'clear' }
+  | { type: 'cancel' | 'clear' | 'history-clear' }
+  | { type: 'history-save'; reportId: string }
+  | { type: 'open-page'; pageUrl: string; options?: ScanInput }
+  | { type: 'site-settings'; origin: string; settings: SiteSettings }
+  | { type: 'live-start'; reportId: string }
+  | { type: 'live-pause' | 'live-resume' | 'live-stop' }
+  | { type: 'locate-section'; reportId: string; breakpoint: number; section: string }
   | { type: 'locate'; reportId: string; breakpoint: number; finding: number };
 export type ScanStatus = Pick<Report, 'status' | 'active' | 'message' | 'screenshots'> & { done: number; total: number };
 export type PanelRequest =
   | { type: 'panel-status' | 'panel-dashboard' }
-  | { type: 'panel-start'; options: ScanInput };
+  | { type: 'panel-start'; options: ScanInput }
+  | { type: 'panel-live' };
 export type PanelReply = { ok: true; status?: ScanStatus } | { ok: false; error: string };
 export function summarize(report?: Report): ScanStatus | undefined {
   if (!report) return;
@@ -92,3 +125,11 @@ export function supportedUrl(url?: string) {
     parsed.hostname !== 'chromewebstore.google.com' &&
     !(parsed.hostname === 'chrome.google.com' && parsed.pathname.startsWith('/webstore'));
 }
+
+// Keep page identity useful for local history without saving credentials, query tokens, or fragments.
+export function storedPageUrl(url: string) {
+  const page = new URL(url);
+  return page.origin + page.pathname;
+}
+
+export const screenshotId = (reportId: string, index: number) => 'image:' + reportId + ':' + index;
