@@ -7,7 +7,7 @@ import { defaultSiteSettings, issueKey, readSiteSettings } from '../phase2/setti
 import { ExportPanel } from './export-panel';
 import { groupFindings } from './groups';
 import { ComparisonPanel, HistoryPanel, IgnoredPanel, LivePanel, SectionsPanel, type WorkView } from './phase-tools';
-import { send, useReport } from './shared';
+import { BrandMark, send, useReport } from './shared';
 import { Canvas, type Match } from './studio/canvas';
 import { deviceType, Icon } from './studio/icons';
 import { Inspector, SeverityTag } from './studio/inspector';
@@ -258,7 +258,7 @@ export function Dashboard() {
 
   return <div className="studio-app">
     <header className="studio-top">
-      <div className="studio-brand"><Icon name="brand" /><strong>Responsive Doctor</strong></div>
+      <div className="studio-brand"><BrandMark /><strong>Responsive Doctor</strong></div>
       {displayed && <div className="studio-session">{saved ? 'Saved scan' : 'Session'} <code>{displayed.id.slice(0, 8).toUpperCase()}</code></div>}
       {displayed && <span className={`studio-top-status ${displayed.status}`}>{displayed.status === 'complete' && <Icon name="check" />}
         {statuses[displayed.status]}</span>}

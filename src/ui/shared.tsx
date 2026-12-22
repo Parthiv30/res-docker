@@ -30,8 +30,12 @@ export async function send(request: Request) {
   if (!reply?.ok) throw new Error(reply?.error ?? 'The extension did not respond.');
 }
 
+export function BrandMark() {
+  return <span className="brand-mark" aria-hidden="true"><span className="brand-viewport" /></span>;
+}
+
 export function Brand({ detail }: { detail?: string }) {
-  return <div className="brand"><span className="brand-mark" aria-hidden="true"><i /></span>
+  return <div className="brand"><BrandMark />
     <div className="brand-text"><strong>Responsive Doctor</strong>
       {detail && <span className="host" title={detail}>{detail}</span>}</div>
   </div>;

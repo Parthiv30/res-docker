@@ -1,8 +1,7 @@
 import type { Category } from '../../model';
 
-type IconName = Category | 'brand' | 'phone' | 'tablet' | 'laptop' | 'desktop' | 'copy' | 'locate' | 'check' | 'pan' | 'image';
+type IconName = Category | 'phone' | 'tablet' | 'laptop' | 'desktop' | 'copy' | 'locate' | 'check' | 'pan' | 'image';
 const shapes: Record<IconName, React.ReactNode> = {
-  brand: <><path d="M3 3h13v13H3zM10 8h11v13H10z" /><path className="icon-accent" d="M10 8h6v8h-6z" /></>,
   phone: <><rect x="7" y="2.5" width="10" height="19" rx="1.5"/><path d="M11 18.5h2"/></>,
   tablet: <><rect x="3" y="4.5" width="18" height="15" rx="1.4"/><path d="M11 16.8h2"/></>,
   laptop: <><path d="M4 16V5.5h16V16M2 18.5h20l-1.8 2H3.8z"/></>,

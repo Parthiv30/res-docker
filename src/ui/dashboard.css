@@ -36,8 +36,6 @@ body[data-page="dashboard"] {
 }
 .studio-brand { display: flex; align-items: center; gap: 13px; font-size: 19px; line-height: 1; letter-spacing: -.035em; white-space: nowrap; }
 .studio-brand strong { font-weight: 760; }
-.studio-brand svg { width: 36px; height: 36px; }
-.icon-accent { stroke: var(--studio-orange); }
 .studio-session { display: flex; gap: 8px; align-items: center; border-inline-start: 1px solid var(--studio-rule); padding-inline-start: 23px; color: var(--studio-muted); font-size: 12px; }
 .studio-session code { font: 12px var(--mono); color: var(--studio-text); }
 .studio-top-status { margin-inline-start: auto; display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 650; white-space: nowrap; }
@@ -288,7 +286,7 @@ body[data-page="dashboard"] {
   .inspector-title { position: static; }
   .studio-top { gap: 8px; min-height: 42px; }
   .studio-brand { font-size: 15px; gap: 5px; }
-  .studio-brand svg { width: 27px; height: 27px; }
+  .studio-brand .brand-mark { width: 27px; }
   .studio-session { display: none; }
   .studio-top-status { font-size: 10px; }
   .audit-heading { gap: 8px; padding-block: 9px; }
